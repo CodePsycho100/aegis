@@ -1,0 +1,31 @@
+{
+  "name": "aegis",
+  "version": "1.0.0",
+  "description": "An adaptive API gateway that investigates contextual bandits for intelligent request routing.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "tsx watch src/index.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CodePsycho100/aegis.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/CodePsycho100/aegis/issues"
+  },
+  "homepage": "https://github.com/CodePsycho100/aegis#readme",
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
