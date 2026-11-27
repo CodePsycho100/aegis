@@ -4,8 +4,12 @@
   "description": "An adaptive API gateway that investigates contextual bandits for intelligent request routing.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "tsx watch src/index.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsx watch src/index.ts",
+    "gateway": "tsx src/gateway/server.ts",
+    "backend": "tsx src/backends/server.ts",
+    "benchmark": "tsx src/benchmark/runner.ts"
   },
   "repository": {
     "type": "git",

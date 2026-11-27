@@ -1,0 +1,61 @@
+services:
+  backend-a:
+    build: .
+    command: ["npx", "tsx", "src/backends/server.ts"]
+    environment:
+      PORT: "4001"
+      DELAY_MS: "${BACKEND_A_DELAY_MS:-5000}"
+    ports:
+      - "4001:4001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend-b:
+    build: .
+    command: ["npx", "tsx", "src/backends/server.ts"]
+    environment:
+      PORT: "4002"
+      DELAY_MS: "${BACKEND_B_DELAY_MS:-200}"
+    ports:
+      - "4002:4002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend-c:
+    build: .
+    command: ["npx", "tsx", "src/backends/server.ts"]
+    environment:
+      PORT: "4003"
+      DELAY_MS: "${BACKEND_C_DELAY_MS:-2000}"
+    ports:
+      - "4003:4003"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  gateway:
+    build: .
+    command: ["npx", "tsx", "src/gateway/server.ts"]
+    environment:
+      PORT: "3000"
+      BACKENDS: "http://backend-a:4001,http://backend-b:4002,http://backend-c:4003"
+      LINUCB_ALPHA: "${LINUCB_ALPHA:-0.35}"
+      LINUCB_DISCOUNT: "${LINUCB_DISCOUNT:-0.985}"
+      LINUCB_REWARD_TAU_MS: "${LINUCB_REWARD_TAU_MS:-200}"
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend-a:
+        condition: service_healthy
+      backend-b:
+        condition: service_healthy
+      backend-c:
+        condition: service_healthy
