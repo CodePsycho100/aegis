@@ -6,10 +6,10 @@
   "scripts": {
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch src/gateway/server.ts",
     "gateway": "tsx src/gateway/server.ts",
     "backend": "tsx src/backends/server.ts",
-    "benchmark": "tsx src/benchmark/runner.ts"
+    "benchmark": "tsx src/benchmark/run.ts"
   },
   "repository": {
     "type": "git",

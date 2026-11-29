@@ -1,135 +1,169 @@
 # Aegis
 
-**Adaptive API Gateway Using Contextual Bandits**
+**Adaptive API Gateway Using Contextual Bandits (LinUCB)**
 
-Aegis is a research-oriented TypeScript/Node.js API gateway investigating whether online contextual bandit routing (**LinUCB**) outperforms conventional load-balancing policies (**Round Robin** and **Least Outstanding Requests**) when backend speeds, workload affinities, contention, and failure states change over time.
+Aegis is a lightweight research-oriented API gateway built in TypeScript and Node.js. It investigates whether an online contextual bandit (**LinUCB**) can route HTTP requests more effectively than conventional load-balancing algorithms (**Round Robin** and **Least Outstanding Requests**) when backend speeds, workloads, and failure states change over time.
 
-**Central Research Question:**
-> *Can contextual bandit-based routing outperform conventional routing policies when backend performance and workload distributions change, without introducing excessive latency or instability?*
-
----
-
-## Architecture & Routing Policies
-
-Clients send HTTP requests to Aegis on port `3000` (`GET /work?policy=...&type=default|compute|io&complexity=0..1`). Aegis routes each request to one of $K$ isolated backend servers (`4001`, `4002`, `4003`):
-
-1. **Round Robin (`round-robin`)** — `src/routing/roundRobin.ts`
-   Cycles deterministically through backends in $O(1)$ time with zero feedback awareness.
-2. **Least Outstanding Requests (`least-outstanding`)** — `src/routing/leastOutstanding.ts`
-   Tracks in-flight requests per backend at the gateway in $O(K)$ time and picks the minimum counter. Load-aware, but blind to request types, inherent backend speed differences when uncongested, and fast-failing backends.
-3. **Contextual / Discounted LinUCB (`linucb`)** — `src/routing/linucb.ts`
-   Models per-backend expected latency reward as a linear function of a 5-dimensional request + load context vector:
-   $$x_{t,a} = [1,\; \mathbb{I}[\text{compute}],\; \mathbb{I}[\text{io}],\; \text{complexity},\; \min(\text{inFlight}_a / C_{\text{ref}}, 2)]^\top$$
-   scoring arms via:
-   $$p_{t,a} = \hat{\theta}_a^\top x_{t,a} + \alpha \sqrt{x_{t,a}^\top A_a^{-1} x_{t,a}}$$
-   with Cholesky SPD solving (`src/ml/linalg.ts`), bounded latency reward $r_t = \frac{1}{1 + L_t / \tau}$ ($0$ on 5xx/timeout), and optional exponential discounting $\gamma \in (0, 1]$ for non-stationary shifts and failure recovery.
-
-See [docs/MATH_AND_RESEARCH.md](docs/MATH_AND_RESEARCH.md) for the complete mathematical derivation, Oracle assumptions, and algorithmic trade-offs.
+> **Core Research Question:** Can online contextual bandit routing outperform conventional load balancers under heterogeneous and non-stationary backend conditions, without adding excessive routing latency or instability?
 
 ---
 
-## Project Structure
+## 1. System Architecture & Data Flow
+
+Clients never talk to backend servers directly. Every request enters the **Aegis Gateway** (`:3000`), which selects a backend (`:4001`, `:4002`, `:4003`), forwards the call, measures the exact round-trip outcome, and feeds that outcome back into the active routing policy.
+
+```mermaid
+flowchart LR
+    C["Client / Benchmark Runner"] -->|"GET /work?policy=..."| GW["Aegis Gateway (:3000)"]
+
+    subgraph Routers ["Routing Policies"]
+        RR["Round Robin (O(1))"]
+        LO["Least Outstanding (O(K))"]
+        LU["LinUCB (Cholesky 2x2)"]
+    end
+
+    GW --> Routers
+    Routers -->|"Selected URL"| GW
+
+    GW -->|"fetch /work"| B1["Backend A (:4001)"]
+    GW -->|"fetch /work"| B2["Backend B (:4002)"]
+    GW -->|"fetch /work"| B3["Backend C (:4003)"]
+
+    B1 -->|"status + latencyMs"| GW
+    B2 -->|"status + latencyMs"| GW
+    B3 -->|"status + latencyMs"| GW
+
+    GW -->|"onFinish(outcome)"| Routers
+    GW -->|"HTTP response + X-Aegis-Backend"| C
+```
+
+---
+
+## 2. Request & Feedback Lifecycle
+
+Because Node.js handles requests asynchronously, multiple requests overlap in flight. Aegis snapshots the chosen arm and context at **dispatch time**, and applies the learning update (or releases the in-flight slot) at **completion time** inside the `try / catch` block.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Gateway as "Gateway (/work)"
+    participant Router as "LinUcbRouter"
+    participant Backend as "Selected Backend"
+
+    Client->>Gateway: GET /work?policy=linucb
+    Gateway->>Router: selectBackend()
+    Note over Router: Build context x = [1, inFlight/10]<br/>Score arms: theta^T x + alpha*sqrt(x^T A^-1 x)<br/>Increment outstanding[chosen]
+    Router-->>Gateway: { url, release(outcome) }
+
+    Gateway->>Gateway: start = process.hrtime.bigint()
+    Gateway->>Backend: fetch(url + "/work", timeout=10s)
+
+    alt Backend responds (2xx or 5xx)
+        Backend-->>Gateway: HTTP status + body
+        Gateway->>Gateway: latencyMs = (now - start) / 1e6
+        Gateway->>Router: release({ latencyMs, success: response.ok, statusCode })
+        Note over Router: Decrement outstanding[chosen]<br/>Discount all arms (gamma)<br/>Update A and b for chosen arm
+        Gateway-->>Client: Forward status + body
+    else Network error or timeout
+        Backend--xGateway: Connection refused / TimeoutError
+        Gateway->>Gateway: latencyMs = (now - start) / 1e6
+        Gateway->>Router: release({ latencyMs, success: false, statusCode: 502 })
+        Note over Router: Decrement outstanding[chosen]<br/>Reward = 0 (penalize failed arm)
+        Gateway-->>Client: HTTP 502 Bad Gateway
+    end
+```
+
+---
+
+## 3. Server & Router Logic
+
+### A. Configurable Mock Backends ([src/backends/server.ts](file:///home/anik/Desktop/Projects/CV-1%20Projects/Aegis/src/backends/server.ts))
+Each backend is an independent Express process simulating asynchronous I/O latency via non-blocking `setTimeout`:
+- **`GET /health`**: Returns `200` when healthy, or `503` when `config.down === true`.
+- **`GET /work`**: Increments `inFlight`, waits `config.baseDelayMs`, decrements `inFlight`, and responds with `200` (or `503` if `down` is set).
+- **`GET /admin/config` & `POST /admin/config`**: Allows the benchmark script to mutate `baseDelayMs` or `down` **live mid-experiment** without restarting server processes.
+
+### B. Aegis Gateway ([src/gateway/server.ts](file:///home/anik/Desktop/Projects/CV-1%20Projects/Aegis/src/gateway/server.ts))
+- **`GET /health`**: Reports gateway health and configured backend URLs (`BACKENDS` env var or `4001..4003` defaults).
+- **`POST /admin/reset`**: Resets all three routers cleanly between benchmark runs.
+- **`GET /work?policy=...`**: Validates the policy, invokes the selected router, forwards the request with `AbortSignal.timeout(timeoutMs)`, and guarantees the `onFinish` callback fires in both `try` and `catch` so in-flight counters never leak.
+
+### C. Routing Policies Compared
+
+| Policy | File | Selection Logic | Complexity | Blind Spot |
+|---|---|---|---|---|
+| **Round Robin** | [roundRobin.ts](file:///home/anik/Desktop/Projects/CV-1%20Projects/Aegis/src/routing/roundRobin.ts) | Rotating index `(i + 1) % K` | $O(1)$ | Ignores backend speed, load, and crashes completely. |
+| **Least Outstanding** | [leastOutstanding.ts](file:///home/anik/Desktop/Projects/CV-1%20Projects/Aegis/src/routing/leastOutstanding.ts) | Picks `argmin(outstanding[i])` | $O(K)$ | **Fast-failure black hole:** a `503` crash returns in `<1 ms`, freeing the slot immediately and attracting more traffic. |
+| **LinUCB (Discounted)** | [linucb.ts](file:///home/anik/Desktop/Projects/CV-1%20Projects/Aegis/src/routing/linucb.ts) | Maximizes $\hat{\theta}_a^\top x_{t,a} + \alpha \sqrt{x_{t,a}^\top A_a^{-1} x_{t,a}}$ | $O(K \cdot d^3)$ ($d=2$) | Needs brief cold-start exploration; adapts to shifts at a rate governed by $\gamma$. |
+
+---
+
+## 4. Why TypeScript Runs the ML Inline
+
+Running LinUCB in TypeScript inside the gateway process is a deliberate systems choice:
+1. **Hot-path latency:** Every incoming request requires a routing decision in microseconds. Calling a separate Python microservice over HTTP would add a network round-trip *just to decide where to send the request*.
+2. **Tiny matrix dimension ($d = 2$):** NumPy shines on large matrices. For a $2 \times 2$ Cholesky solve ([src/ml/linalg.ts](file:///home/anik/Desktop/Projects/CV-1%20Projects/Aegis/src/ml/linalg.ts)), a direct TypeScript loop runs in microseconds with zero serialization or IPC overhead.
+
+---
+
+## 5. Project Structure
 
 ```text
 aegis/
 ├── src/
-│   ├── backends/server.ts          # Configurable mock backend (/work, /health, /admin/config)
-│   ├── gateway/server.ts           # Aegis gateway (/work, /health, /metrics, /admin/*)
+│   ├── backends/server.ts          # Mock backend (/work, /health, /admin/config)
+│   ├── gateway/server.ts           # Aegis gateway (/work, /health, /admin/reset)
 │   ├── routing/
-│   │   ├── types.ts                # Shared routing & context interfaces
-│   │   ├── roundRobin.ts           # O(1) Round Robin router
-│   │   ├── leastOutstanding.ts     # In-flight counter router
+│   │   ├── roundRobin.ts           # O(1) Round Robin baseline
+│   │   ├── leastOutstanding.ts     # In-flight counter baseline
 │   │   └── linucb.ts               # Disjoint + Discounted LinUCB router
 │   ├── ml/linalg.ts                # Cholesky decomposition & SPD linear solver
-│   ├── metrics/
-│   │   ├── stats.ts                # p50/p95/p99, throughput, error rate, CSV export
-│   │   ├── regret.ts               # Offline Oracle & cumulative regret evaluation
-│   │   └── collector.ts            # Gateway routing/learning microsecond telemetry
-│   ├── benchmark/
-│   │   ├── scenarios.ts            # Seeded workloads & 10 controlled research scenarios
-│   │   └── runner.ts               # Concurrent benchmark CLI & report generator
-│   └── index.ts                    # Gateway entrypoint
-├── experiments/
-│   ├── run_local.sh                # Runs all 10 scenarios across all 3 policies
-│   ├── alpha_sweep.sh              # Sweeps exploration parameter alpha
-│   └── adaptation_sweep.sh         # Compares gamma=1.0 vs gamma=0.96 under shifts
-├── tests/                          # Unit & integration tests (node:test via tsx)
-├── docs/MATH_AND_RESEARCH.md       # Mathematical foundations & Oracle assumptions
+│   └── benchmark/run.ts            # Concurrent 3-scenario benchmark CLI
+├── experiments/run_experiments.sh  # Spawns cluster & runs benchmark
+├── docs/MATH_AND_RESEARCH.md       # Mathematical derivation & engineering details
+├── tests/                          # Unit tests (linalg, linucb, roundRobin)
 ├── Dockerfile
 └── docker-compose.yml
 ```
 
 ---
 
-## Getting Started
+## 6. Quickstart & Reproducible Experiments
 
-### Prerequisites
-- Node.js 24+ (tested on `v24.20.0`)
-- Docker & Docker Compose (optional, for containerized deployment)
-
-### Install & Verify
 ```bash
+# Install dependencies and verify TypeScript + unit tests
 npm install
 npm run typecheck
 npm test
-```
 
-### Run Manually (Local Terminals)
-```bash
-# Terminals 1–3: Start heterogeneous backends
-PORT=4001 DELAY_MS=5000 npx tsx src/backends/server.ts
-PORT=4002 DELAY_MS=200  npx tsx src/backends/server.ts
-PORT=4003 DELAY_MS=2000 npx tsx src/backends/server.ts
+# Run all 3 benchmark scenarios locally (auto-starts 3 backends + gateway)
+bash experiments/run_experiments.sh
 
-# Terminal 4: Start gateway
-npm run gateway
-```
+# Or run a single scenario: heterogeneous | sudden-shift | failure-recovery
+bash experiments/run_experiments.sh failure-recovery
 
-### Run via Docker Compose
-```bash
+# Or run the containerized multi-service environment
 docker compose up --build
 ```
 
 ---
 
-## Reproducible Experiments
+## 7. Observed Benchmark Results
 
-All benchmark workloads use a deterministic seeded PRNG (`--seed 42`) so every policy sees the exact same offered request stream.
+Measured via `bash experiments/run_experiments.sh` (`alpha = 0.35`, `lambda = 0.35`, `discountFactor = 0.985`, `rewardTauMs = 200`):
 
-```bash
-# Run all 10 controlled scenarios (spawns local cluster & cleans up on exit)
-bash experiments/run_local.sh
+| Scenario | Policy | RPS | p50 | p95 | Err% | Traffic Share (`A / B / C`) |
+|---|---|---|---|---|---|---|
+| **Heterogeneous** (`A=250ms, B=20ms, C=100ms`, $N=180, C=8$) | Round Robin | 57 | 109ms | 263ms | 0.0% | `33% / 33% / 33%` |
+| | Least Outstanding | 137 | 27ms | 260ms | 0.0% | `8% / 78% / 13%` |
+| | **LinUCB** | **199** | **32ms** | **39ms** | **0.0%** | `3% / 96% / 1%` |
+| **Sudden Shift** (`B: 20→220ms`, `A: 180→20ms` at req 120, $N=240, C=8$) | Round Robin | 66 | 117ms | 227ms | 0.0% | `33% / 33% / 33%` |
+| | Least Outstanding | 123 | 28ms | 226ms | 0.0% | `44% / 44% / 13%` |
+| | LinUCB | 98 | 29ms | 228ms | 0.0% | `30% / 70% / 0%` |
+| **Failure & Recovery** (`B` crashes with `503` at req 90–179, $N=270, C=6$) | Round Robin | 70 | 86ms | 148ms | 11.1% | `33% / 33% / 33%` |
+| | Least Outstanding | 142 | 26ms | 146ms | **31.1%** | `10% / 75% / 16%` |
+| | **LinUCB** | 92 | 86ms | **90ms** | **6.3%** | `1% / 36% / 63%` |
 
-# Run a single scenario
-bash experiments/run_local.sh workload-affinity
-
-# Sweep exploration parameter alpha in {0.0, 0.1, 0.3, 0.5, 1.0, 2.0}
-bash experiments/alpha_sweep.sh
-
-# Compare standard LinUCB (gamma=1.0) vs Discounted LinUCB (gamma=0.96)
-bash experiments/adaptation_sweep.sh
-```
-
-Results are exported to `results/<scenario>.json`, `results/<scenario>.csv`, and `results/summary_all.csv`.
-
----
-
-## Key Empirical Findings (`seed=42`)
-
-Representative measurements from `experiments/run_local.sh`, `experiments/alpha_sweep.sh`, and `experiments/adaptation_sweep.sh` (using default $\alpha = 0.35, \lambda = 0.35, \gamma = 0.985, \tau = 200\text{ ms}$):
-
-- **Heterogeneous Static Backends (`250ms / 20ms / 100ms`, $N=180, C=8$):**
-  LinUCB achieved **212.3 RPS** (`37.1ms` mean, `96.1%` optimal action rate, `9.21` cumulative regret), compared to Least Outstanding (**115.8 RPS**, `61.4ms` mean, `76.7%` optimal, `19.15` regret) and Round Robin (**58.2 RPS**, `132.0ms` mean, `33.3%` optimal, `46.12` regret).
-- **Workload Affinity Shift (`io` $\to$ `compute`, $N=240, C=8$):**
-  Because request type (`compute` vs `io`) is encoded in the context vector, LinUCB reached **160.7 RPS** (`47.0ms` mean, `81.7%` optimal, `18.56` regret), roughly doubling Least Outstanding (**83.1 RPS**, `91.9ms` mean, `45.8%` optimal) and Round Robin (**76.4 RPS**, `101.3ms` mean, `34.2%` optimal).
-- **Crash & Recovery (`failure-recovery`, $N=270, C=6$):**
-  Least Outstanding fell into a **fast-failure black hole** (returning 503s in `<1ms` freed slots immediately, drawing `76%` of requests and yielding a **30.4% error rate**). LinUCB assigned $r_t = 0$ to 5xx errors and dropped error rate to **4.8%** (`85.2%` optimal rate, `21.65` regret vs `76.55` for LOR and `59.96` for RR).
-- **Noisy Latency ($N=200, C=8$):**
-  LinUCB extracted the true mean ordering under overlapping $\pm 55\text{ ms}$ jitter (**137.5 RPS**, `88.0%` optimal, `4.63` regret) vs LOR (`53.0%` optimal, `12.97` regret) and RR (`33.5%` optimal, `21.85` regret).
-- **Non-Stationary Adaptation ($\gamma = 1.0$ vs $\gamma = 0.96$):**
-  In `sudden-shift`, un-discounted LinUCB ($\gamma = 1.0$) remained locked on the degraded backend (**59.2 RPS**, `47.1%` optimal, `60.64` regret), whereas Discounted LinUCB ($\gamma = 0.96$) re-adapted to **119.0 RPS** (`82.9%` optimal, `28.33` regret).
-- **Exploration Overhead (`alpha_sweep.sh`, $N=120$):**
-  Performance peaked at $\alpha = 0.1$ (**157.0 RPS**, `37.2ms` mean, `4.54` regret) and degraded monotonically as over-exploration grew ($\alpha = 2.0$: `73.2 RPS`, `78.9ms` mean, `17.76` regret).
-- **Honest Negative / Trade-off Cases:**
-  - *Homogeneous backends:* LinUCB adds ~`38–94 µs` of gateway routing computation per request vs `1–4 µs` for Round Robin without any asymptotic throughput advantage.
-  - *Concurrent saturation ($N=200, C=16$):* Least Outstanding (**167.3 RPS**, `91.5ms` mean, `104.9ms` p95) outperformed LinUCB (**146.1 RPS**, `105.8ms` mean, `249.9ms` p95) because synchronous in-flight counter increments react instantaneously (`0 ms` feedback delay), whereas LinUCB must wait for delayed request completions before updating its contention weight.
+- **Heterogeneous:** LinUCB concentrates `96%` of requests on the fastest backend (`B`), cutting p95 latency from `260–263 ms` down to **`39 ms`** and reaching **199 RPS** (3.5x Round Robin).
+- **Failure & Recovery:** Least Outstanding suffers **31.1% errors** because fast `503` failures free slots immediately; LinUCB assigns `reward = 0` to `503`s and drops the error rate to **6.3%**.
+- **Sudden Shift:** Least Outstanding reacts instantaneously to queue depth, whereas LinUCB pays a short adaptation lag while discounting its prior observations. See [docs/MATH_AND_RESEARCH.md](file:///home/anik/Desktop/Projects/CV-1%20Projects/Aegis/docs/MATH_AND_RESEARCH.md) for the mathematical explanation.

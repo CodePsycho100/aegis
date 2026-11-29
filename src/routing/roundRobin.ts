@@ -1,8 +1,8 @@
-export const DEFAULT_BACKENDS = [
+export const DEFAULT_BACKENDS : readonly string[] = [
   "http://localhost:4001",
   "http://localhost:4002",
   "http://localhost:4003",
-] as const;
+] 
 
 export class RoundRobinRouter {
   private readonly backends: readonly string[];

@@ -8,11 +8,10 @@ This document explains the mathematical formulation behind Aegis, why each algor
 
 Consider a gateway facing $K$ backend servers $\mathcal{A} = \{1, \dots, K\}$. At request arrival $t = 1, 2, \dots, T$:
 
-1. The gateway observes a per-arm context vector $x_{t,a} \in \mathbb{R}^d$ for each backend $a \in \mathcal{A}$:
-   $$x_{t,a} = \begin{bmatrix} 1 \\ \mathbb{I}[\text{type}_t = \text{compute}] \\ \mathbb{I}[\text{type}_t = \text{io}] \\ \text{complexity}_t \\ \min(\text{inFlight}_{t,a} / C_{\text{ref}},\, 2) \end{bmatrix} \in \mathbb{R}^5$$
+1. The gateway observes a per-arm context vector $x_{t,a} \in \mathbb{R}^2$ for each backend $a \in \mathcal{A}$:
+   $$x_{t,a} = \begin{bmatrix} 1 \\ \min(\text{inFlight}_{t,a} / C_{\text{ref}},\, 2) \end{bmatrix} \in \mathbb{R}^2$$
    - The bias coordinate $1$ captures each backend's baseline speed.
-   - Workload indicators $(\text{isCompute}, \text{isIo}, \text{complexity})$ allow the policy to learn workload-specific affinity (e.g., CPU-optimized vs I/O-optimized backends).
-   - $\text{inFlight}_{t,a} / C_{\text{ref}}$ exposes current gateway-side concurrency pressure on backend $a$, allowing LinUCB to learn contention sensitivity.
+   - $\text{inFlight}_{t,a} / C_{\text{ref}}$ exposes current gateway-side concurrency pressure on backend $a$, allowing LinUCB to learn load/contention sensitivity.
 
 2. The gateway selects a backend $a_t \in \mathcal{A}$ and forwards the request.
 

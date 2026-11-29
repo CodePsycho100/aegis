@@ -1,6 +1,4 @@
 node_modules/
 dist/
 .env
-results/*
-!results/.gitkeep
-!results/summary_all.csv
+results/

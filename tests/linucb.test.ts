@@ -18,46 +18,25 @@ describe("LinUcbRouter", () => {
     assert.ok(fast <= 1 && slow > 0);
   });
 
-  it("learns context-dependent backend specialization", () => {
-    const backends = ["http://b-compute", "http://b-io"];
+  it("learns to prefer the fastest backend", () => {
+    const backends = ["http://slow", "http://fast"];
     const router = new LinUcbRouter(backends, {
-      alpha: 0.3,
-      lambda: 1.0,
+      alpha: 0.35,
+      lambda: 0.35,
       discountFactor: 1.0,
-      rewardTauMs: 500,
+      rewardTauMs: 200,
     });
 
-    // Train online across 60 alternating compute and io requests
-    for (let step = 0; step < 60; step++) {
-      const isCompute = step % 2 === 0;
-      const ctx = {
-        workloadType: isCompute ? ("compute" as const) : ("io" as const),
-        complexity: 0.5,
-      };
-      const sel = router.selectBackend(ctx);
-
-      const latencyMs =
-        sel.index === 0
-          ? isCompute
-            ? 25
-            : 400
-          : isCompute
-            ? 400
-            : 25;
-
+    for (let step = 0; step < 40; step++) {
+      const sel = router.selectBackend();
+      const latencyMs = sel.index === 1 ? 20 : 250;
       sel.release({ latencyMs, success: true, statusCode: 200 });
     }
 
-    // With alpha=0 exploitation check or fresh decisions, compute should pick b-compute and io should pick b-io
     router.updateConfig({ alpha: 0 });
-    const computeChoice = router.selectBackend({ workloadType: "compute", complexity: 0.5 });
-    computeChoice.release({ latencyMs: 25, success: true, statusCode: 200 });
-
-    const ioChoice = router.selectBackend({ workloadType: "io", complexity: 0.5 });
-    ioChoice.release({ latencyMs: 25, success: true, statusCode: 200 });
-
-    assert.equal(computeChoice.url, "http://b-compute");
-    assert.equal(ioChoice.url, "http://b-io");
+    const choice = router.selectBackend();
+    choice.release({ latencyMs: 20, success: true, statusCode: 200 });
+    assert.equal(choice.url, "http://fast");
   });
 
   it("adapts after a sudden performance inversion when discountFactor < 1", () => {
@@ -71,20 +50,20 @@ describe("LinUcbRouter", () => {
 
     // Phase 1: backend b is much faster than a
     for (let i = 0; i < 40; i++) {
-      const sel = router.selectBackend({ workloadType: "default", complexity: 0.5 });
+      const sel = router.selectBackend();
       const latencyMs = sel.index === 1 ? 20 : 400;
       sel.release({ latencyMs, success: true, statusCode: 200 });
     }
 
     // Phase 2: backend b degrades severely, backend a becomes fast
     for (let i = 0; i < 80; i++) {
-      const sel = router.selectBackend({ workloadType: "default", complexity: 0.5 });
+      const sel = router.selectBackend();
       const latencyMs = sel.index === 0 ? 20 : 600;
       sel.release({ latencyMs, success: true, statusCode: 200 });
     }
 
     router.updateConfig({ alpha: 0 });
-    const finalSel = router.selectBackend({ workloadType: "default", complexity: 0.5 });
+    const finalSel = router.selectBackend();
     finalSel.release({ latencyMs: 20, success: true, statusCode: 200 });
     assert.equal(finalSel.url, "http://a");
   });
