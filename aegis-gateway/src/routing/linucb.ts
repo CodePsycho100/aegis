@@ -88,7 +88,7 @@ export class LinUcbRouter {
 
   /** UCB score = theta^T x + alpha * sqrt(x^T A^{-1} x) */
   scoreArm(armIndex: number, context: readonly number[]) {
-    const arm = this.arms[armIndex]!;
+    const arm = this.arms[armIndex];
     const lower = choleskyDecompose(arm.A);
     const theta = solveWithCholesky(lower, arm.b);
     const aInvX = solveWithCholesky(lower, context);
@@ -108,7 +108,7 @@ export class LinUcbRouter {
 
     // Cold start: probe each arm at least once before scoring
     for (let i = 0; i < this.backends.length; i++) {
-      if (this.arms[i]!.pulls + (this.outstanding[i] ?? 0) === 0) {
+      if (this.arms[i].pulls + (this.outstanding[i] ?? 0) === 0) {
         bestIdx = i;
         bestCtx = this.buildContext(i);
         break;
@@ -128,18 +128,18 @@ export class LinUcbRouter {
       }
     }
 
-    this.outstanding[bestIdx]!++;
+    this.outstanding[bestIdx]++;
     const chosenIdx = bestIdx;
     const chosenCtx = bestCtx;
     let released = false;
 
     return {
-      url: this.backends[chosenIdx]!,
+      url: this.backends[chosenIdx],
       index: chosenIdx,
       release: (outcome?: RoutingOutcome) => {
         if (released) return;
         released = true;
-        this.outstanding[chosenIdx] = Math.max(0, this.outstanding[chosenIdx]! - 1);
+        this.outstanding[chosenIdx] = Math.max(0, this.outstanding[chosenIdx] - 1);
         if (outcome) {
           const reward = computeLatencyReward(outcome, this.config.rewardTauMs);
           this.update(chosenIdx, chosenCtx, reward);
@@ -157,19 +157,19 @@ export class LinUcbRouter {
       for (const arm of this.arms) {
         for (let r = 0; r < LINUCB_FEATURE_DIM; r++) {
           for (let c = 0; c < LINUCB_FEATURE_DIM; c++) {
-            arm.A[r]![c] = gamma * arm.A[r]![c]! + (r === c ? prior : 0);
+            arm.A[r][c] = gamma * arm.A[r][c] + (r === c ? prior : 0);
           }
-          arm.b[r] = gamma * arm.b[r]!;
+          arm.b[r] = gamma * arm.b[r];
         }
       }
     }
 
-    const arm = this.arms[armIndex]!;
+    const arm = this.arms[armIndex];
     for (let r = 0; r < LINUCB_FEATURE_DIM; r++) {
       for (let c = 0; c < LINUCB_FEATURE_DIM; c++) {
-        arm.A[r]![c]! += context[r]! * context[c]!;
+        arm.A[r][c] += context[r] * context[c];
       }
-      arm.b[r]! += reward * context[r]!;
+      arm.b[r] += reward * context[r];
     }
     arm.pulls++;
   }

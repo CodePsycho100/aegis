@@ -27,7 +27,7 @@ export function dot(a: readonly number[], b: readonly number[]): number {
   }
   let sum = 0;
   for (let i = 0; i < a.length; i++) {
-    sum += a[i]! * b[i]!;
+    sum += a[i] * b[i];
   }
   return sum;
 }
@@ -48,11 +48,11 @@ export function choleskyDecompose(matrix: readonly (readonly number[])[]): numbe
     }
 
     for (let j = 0; j <= i; j++) {
-      const lowerJ = lower[j]!;
-      let sum = rowI[j]!;
+      const lowerJ = lower[j];
+      let sum = rowI[j];
 
       for (let k = 0; k < j; k++) {
-        sum -= lowerI[k]! * lowerJ[k]!;
+        sum -= lowerI[k] * lowerJ[k];
       }
 
       if (i === j) {
@@ -61,7 +61,7 @@ export function choleskyDecompose(matrix: readonly (readonly number[])[]): numbe
         }
         lowerI[j] = Math.sqrt(sum);
       } else {
-        lowerI[j] = sum / lowerJ[j]!;
+        lowerI[j] = sum / lowerJ[j];
       }
     }
   }
@@ -85,22 +85,22 @@ export function solveWithCholesky(
   // Forward substitution: L * y = b
   const y = new Array<number>(n).fill(0);
   for (let i = 0; i < n; i++) {
-    const row = lower[i]!;
-    let sum = rhs[i]!;
+    const row = lower[i];
+    let sum = rhs[i];
     for (let k = 0; k < i; k++) {
-      sum -= row[k]! * y[k]!;
+      sum -= row[k] * y[k];
     }
-    y[i] = sum / row[i]!;
+    y[i] = sum / row[i];
   }
 
   // Backward substitution: L^T * x = y
   const x = new Array<number>(n).fill(0);
   for (let i = n - 1; i >= 0; i--) {
-    let sum = y[i]!;
+    let sum = y[i];
     for (let k = i + 1; k < n; k++) {
-      sum -= lower[k]![i]! * x[k]!;
+      sum -= lower[k][i] * x[k];
     }
-    x[i] = sum / lower[i]![i]!;
+    x[i] = sum / lower[i][i];
   }
 
   return x;

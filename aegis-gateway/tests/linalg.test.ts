@@ -30,13 +30,13 @@ describe("linalg", () => {
     const xSolved = solveWithCholesky(lower, b);
 
     for (let i = 0; i < xTrue.length; i++) {
-      assert.ok(Math.abs(xSolved[i]! - xTrue[i]!) < 1e-9);
+      assert.ok(Math.abs(xSolved[i] - xTrue[i]) < 1e-9);
     }
 
     const xDirect = solveSPD(identityMatrix(3, 2), [4, 6, -8]);
     const expectedDirect = [2, 3, -4];
     for (let i = 0; i < expectedDirect.length; i++) {
-      assert.ok(Math.abs(xDirect[i]! - expectedDirect[i]!) < 1e-12);
+      assert.ok(Math.abs(xDirect[i] - expectedDirect[i]) < 1e-12);
     }
   });
 });

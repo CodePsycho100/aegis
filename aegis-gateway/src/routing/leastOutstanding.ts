@@ -16,23 +16,23 @@ export class LeastOutstandingRouter {
     let selected = 0;
 
     for (let i = 1; i < this.outstanding.length; i++) {
-      if (this.outstanding[i]! < this.outstanding[selected]!) {
+      if (this.outstanding[i] < this.outstanding[selected]) {
         selected = i;
       }
     }
 
-    this.outstanding[selected]!++;
+    this.outstanding[selected]++;
     let released = false;
 
     return {
-      url: this.backends[selected]!,
+      url: this.backends[selected],
       index: selected,
       release: () => {
         if (released) {
           return;
         }
         released = true;
-        this.outstanding[selected] = Math.max(0, this.outstanding[selected]! - 1);
+        this.outstanding[selected] = Math.max(0, this.outstanding[selected] - 1);
       },
     };
   }

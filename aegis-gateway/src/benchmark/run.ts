@@ -88,7 +88,7 @@ function percentile(sorted: readonly number[], p: number): number {
   const rank = (p / 100) * (sorted.length - 1);
   const lo = Math.floor(rank);
   const hi = Math.ceil(rank);
-  return sorted[lo]! * (1 - (rank - lo)) + sorted[hi]! * (rank - lo);
+  return sorted[lo]* (1 - (rank - lo)) + sorted[hi] * (rank - lo);
 }
 
 async function configBackend(url: string, cfg: Record<string, unknown>) {
@@ -102,7 +102,7 @@ async function configBackend(url: string, cfg: Record<string, unknown>) {
 async function applyPhase(backendUrls: readonly string[], phase: Phase) {
   await Promise.all(
     backendUrls.map((url, i) =>
-      configBackend(url, phase.backends[i] ?? phase.backends[phase.backends.length - 1]!),
+      configBackend(url, phase.backends[i] ?? phase.backends[phase.backends.length - 1]),
     ),
   );
 }
@@ -121,7 +121,7 @@ async function runPolicy(
   backendUrls: readonly string[],
 ): Promise<{ records: Record_[]; durationMs: number }> {
   await fetch(`${GATEWAY}/admin/reset`, { method: "POST" });
-  await applyPhase(backendUrls, scenario.phases[0]!);
+  await applyPhase(backendUrls, scenario.phases[0]);
 
   const total = scenario.requests;
   const records = new Array<Record_>(total);
