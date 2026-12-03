@@ -8,5 +8,5 @@ Adaptive HTTP API gateway in TypeScript/Node.js comparing **Round Robin**, **Lea
 cd aegis-gateway
 npm install
 npm run typecheck
-bash experiments/run_experiments.sh
+bash experiments/run.sh
 ```
