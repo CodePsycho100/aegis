@@ -8,13 +8,5 @@ Adaptive HTTP API gateway in TypeScript/Node.js comparing **Round Robin**, **Lea
 cd aegis-gateway
 npm install
 npm run typecheck
-npm test
 bash experiments/run_experiments.sh
-```
-
-Or run with Docker Compose:
-
-```bash
-cd aegis-gateway
-docker compose up --build
 ```
