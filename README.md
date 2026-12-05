@@ -43,7 +43,7 @@ $$
 \text{Regret}_{\text{RR}}(T) = \frac{T}{3}\Delta_A + \frac{T}{3}\Delta_B + \frac{T}{3}\Delta_C = \left(\frac{\Delta_A + \Delta_C}{3}\right)T
 $$
 
-Hence, Round Robin incurs linear regret $\Omega(T)$, meaning its average per-request regret $\text{Regret}_{\text{RR}}(T)/T$ never vanishes.
+Hence, Round Robin incurs linear regret $\Omega(T)$, meaning its average per-request regret $\text{Regret}(T)/T$ never vanishes.
 
 ---
 
@@ -51,7 +51,13 @@ Hence, Round Robin incurs linear regret $\Omega(T)$, meaning its average per-req
 
 #### 2.1 Confidence-Interval Action Selection
 
-Suppose arm $a$ has been selected $n_a$ times up to step $t$, yielding observed rewards $r_1, \dots, r_{n_a} \in [0, 1]$ and sample mean $\hat{\mu}_a = \frac{1}{n_a} \sum_{i=1}^{n_a} r_i$. When $n_a = 1$, $\hat{\mu}_a$ is noisy; when $n_a = 500$, $\hat{\mu}_a \approx \mu_a$. Rather than ranking arms solely by $\hat{\mu}_a$, UCB ranks each arm by the upper endpoint of a high-probability confidence interval:
+Suppose arm $a$ has been selected $n_a$ times up to step $t$, yielding observed rewards $r_1, \dots, r_{n_a} \in [0, 1]$ and sample mean:
+
+$$
+\hat{\mu}_a = \frac{1}{n_a} \sum_{i=1}^{n_a} r_i
+$$
+
+When $n_a = 1$, $\hat{\mu}_a$ is noisy; when $n_a = 500$, $\hat{\mu}_a \approx \mu_a$. Rather than ranking arms solely by $\hat{\mu}_a$, UCB ranks each arm by the upper endpoint of a high-probability confidence interval:
 
 $$
 \text{UCB}_a(t) = \underbrace{\hat{\mu}_a}_{\text{exploitation}} + \underbrace{\text{uncertainty bonus}_a}_{\text{exploration}}
@@ -89,7 +95,13 @@ $$
 \mathbb{E}[r_t \mid x_{t,a}, a_t = a] = (\theta_a^*)^\top x_{t,a}
 $$
 
-In Aegis ($d = 2$), let $\text{inFlight}_{t,a}$ be the number of active requests currently executing on backend $a$ and $C_{\text{ref}} = 10$ be the concurrency normalization scale. Defining normalized load $z_{t,a} = \min(\text{inFlight}_{t,a} / C_{\text{ref}}, 2)$, the context vector is $x_{t,a} = [1, z_{t,a}]^\top$, giving the linear model $\hat{r} = \theta_0 + \theta_1 z = \theta^\top x$.
+In Aegis ($d = 2$), let `inFlight` be the number of active requests currently executing on backend $a$ and $C = 10$ be the concurrency normalization scale. Defining normalized load $z_{t,a}$ gives the context vector:
+
+$$
+z_{t,a} = \min\!\left(\frac{\text{inFlight}_{t,a}}{C},\; 2\right), \qquad x_{t,a} = \begin{bmatrix} 1 \\ z_{t,a} \end{bmatrix}
+$$
+
+which gives the linear model $\hat{r} = \theta_0 + \theta_1 z = \theta^\top x$.
 
 #### 3.2 Deriving Ridge Regression
 
