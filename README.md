@@ -57,7 +57,7 @@ $$
 \hat{\mu}_a = \frac{1}{n_a} \sum_{i=1}^{n_a} r_i
 $$
 
-When $n_a = 1$, $\hat{\mu}_a$ is noisy; when $n_a = 500$, $\hat{\mu}_a \approx \mu_a$. Rather than ranking arms solely by $\hat{\mu}_a$, UCB ranks each arm by the upper endpoint of a high-probability confidence interval:
+When $n_a = 1$, $\hat{\mu}_a$ is noisy; when $n_a = 500$, the sample mean closely approximates $\mu_a$. Rather than ranking arms solely by $\hat{\mu}_a$, UCB ranks each arm by the upper endpoint of a high-probability confidence interval:
 
 $$
 \text{UCB}_a(t) = \underbrace{\hat{\mu}_a}_{\text{exploitation}} + \underbrace{\text{uncertainty bonus}_a}_{\text{exploration}}
